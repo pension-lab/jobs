@@ -28,7 +28,9 @@ OUT = HERE / "jobs.json"
 API = "https://www.work24.go.kr/cm/openApi/call/wk/callOpenApiSvcInfo210L01.do"
 KST = timezone(timedelta(hours=9))
 
-# 2026 최저임금 시급 10,320원 × 월 60시간 ≈ 62만 원: 이보다 적은 월급이면 60시간 미만일 가능성이 큼
+# 2026 최저임금 시급. 해마다 1월에 바꿀 것.
+MIN_HOURLY_WAGE = 10_320
+# 최저시급 × 월 60시간 ≈ 62만 원: 이보다 적은 월급이면 60시간 미만일 가능성이 큼
 MIN_MONTHLY_FOR_60H = 620_000
 
 
@@ -107,6 +109,12 @@ def coverage(pay_type: str, monthly: int | None) -> str:
     return "check"
 
 
+def below_min_wage(j: dict) -> bool:
+    """직업안정법 시행령 제28조 제6호: 최저임금 미달 구인정보는 게재 금지.
+    근무시간을 알 수 없는 월급·일급은 판단하지 않고, 시급만 확실히 거른다."""
+    return "시" in j["pay_type"] and 0 < j["min_pay"] < MIN_HOURLY_WAGE
+
+
 def from_api(key: str, pages: int) -> list[dict]:
     jobs: list[dict] = []
     for p in range(1, pages + 1):
@@ -118,7 +126,10 @@ def from_api(key: str, pages: int) -> list[dict]:
         jobs.extend(normalize(w) for w in items)
         if len(items) < 100:
             break
-    return jobs
+    kept = [j for j in jobs if not below_min_wage(j)]
+    if len(kept) < len(jobs):
+        print(f"최저임금 미달 시급 공고 {len(jobs) - len(kept)}건 제외", file=sys.stderr)
+    return kept
 
 
 def sample() -> list[dict]:

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>건보료 줄이는 일자리</title>
-<meta name="description" content="50세 이상 우대 채용공고 중 회사 건강보험 가입 가능성이 있는 일자리를 모아, 공고마다 내 건보료 변화를 계산해 봅니다.">
+<meta name="description" content="희망퇴직·은퇴 뒤 다시 일자리를 찾는 40세 이상 중장년을 위해, 회사 건강보험 가입 가능성이 있는 채용공고를 모아 공고마다 내 건보료 변화를 계산해 봅니다.">
 <style>
 :root{
   --bg:#f6f1e7; --card:#fffdf8; --soft:#ede5d6; --ink:#1f2a24; --muted:#5f665f;
@@ -46,6 +46,7 @@ select{width:100%;font:inherit;font-size:18px;padding:10px;border-radius:10px;bo
 .b-likely{background:var(--brand);color:var(--card)}
 .b-check{background:var(--soft);color:var(--ink)}
 .b-unlikely{background:var(--soft);color:var(--warn)}
+.b-senior{border:2px solid var(--leaf);color:var(--brand);margin-left:4px}
 .actions{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
 .actions a{flex:1 1 45%;text-align:center;padding:10px;border-radius:10px;font-weight:700;text-decoration:none;min-height:48px}
 .primary{background:var(--brand);color:var(--card)}
@@ -63,7 +64,7 @@ select{width:100%;font:inherit;font-size:18px;padding:10px;border-radius:10px;bo
   <a href="jobs.html" aria-current="page">일자리 보기</a>
 </nav>
 <h1>건보료 줄이는 일자리</h1>
-<p class="lede">50세 이상 우대 공고 중에서, 회사 건강보험(월 60시간 이상)에 들어갈 가능성이 있는 일자리를 모았어요. 공고마다 내 건보료가 얼마나 바뀌는지 바로 계산해 볼 수 있어요.</p>
+<p class="lede">희망퇴직이나 은퇴 뒤 다시 일자리를 찾는 40세 이상 중장년을 위해, 회사 건강보험(월 60시간 이상)에 들어갈 가능성이 있는 공고를 모았어요. 50세 이상 우대 공고와 나이 제한 없는 일반 공고가 함께 있어요. 공고마다 내 건보료가 얼마나 바뀌는지 바로 계산해 볼 수 있어요.</p>
 <div id="banner"></div>
 
 <div class="filters">
@@ -74,6 +75,7 @@ select{width:100%;font:inherit;font-size:18px;padding:10px;border-radius:10px;bo
     <option value="new">새로 올라온 순</option>
   </select>
   <label class="check"><input type="checkbox" id="onlyLikely" checked> 회사 건강보험 가능성 높은 일자리만</label>
+  <label class="check"><input type="checkbox" id="onlySenior"> 50세 이상 우대 공고만</label>
 </div>
 <div class="count" id="count"></div>
 <div id="list"></div>
@@ -105,9 +107,9 @@ select{width:100%;font:inherit;font-size:18px;padding:10px;border-radius:10px;bo
   }
 
   function render(){
-    var reg = $("region").value, only = $("onlyLikely").checked, sort = $("sort").value;
+    var reg = $("region").value, only = $("onlyLikely").checked, senior = $("onlySenior").checked, sort = $("sort").value;
     var jobs = DATA.jobs.filter(function(j){
-      return (!reg || region1(j.region) === reg) && (!only || j.health_insurance === "likely");
+      return (!reg || region1(j.region) === reg) && (!only || j.health_insurance === "likely") && (!senior || j.senior_pref);
     });
     jobs.sort(function(a, b){
       if (sort === "pay") return (b.monthly_wage || 0) - (a.monthly_wage || 0);
@@ -127,6 +129,7 @@ select{width:100%;font:inherit;font-size:18px;padding:10px;border-radius:10px;bo
         : '<a class="secondary" aria-disabled="true">예시 공고</a>';
       return '<article class="job">' +
         '<span class="badge ' + b[0] + '">' + b[1] + '</span>' +
+        (j.senior_pref ? '<span class="badge b-senior">50세 이상 우대</span>' : '') +
         '<h2>' + esc(j.title) + '</h2>' +
         '<div class="meta">' + esc(j.company) + ' · ' + esc(j.region) + '</div>' +
         '<div class="pay">' + esc(payLabel(j)) + '</div>' +
@@ -145,7 +148,7 @@ select{width:100%;font:inherit;font-size:18px;padding:10px;border-radius:10px;bo
     Object.keys(regions).sort().forEach(function(r){
       var o = document.createElement("option"); o.value = r; o.textContent = r; $("region").appendChild(o);
     });
-    ["region", "sort", "onlyLikely"].forEach(function(id){ $(id).addEventListener("change", render); });
+    ["region", "sort", "onlyLikely", "onlySenior"].forEach(function(id){ $(id).addEventListener("change", render); });
     render();
   }).catch(function(){
     $("list").innerHTML = '<div class="empty">공고를 불러오지 못했어요. 잠시 뒤 다시 열어 주세요.</div>';

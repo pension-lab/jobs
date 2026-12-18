@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""고용24 채용공고를 가져와 시니어용으로 걸러 calculator/jobs.json 으로 저장.
+"""고용24 채용공고를 가져와 40세 이상 중장년용으로 정리해 calculator/jobs.json 으로 저장.
+
+고용24 API에는 40세 이상 조건이 없다(고령자고용법상 채용 나이 제한 금지, 50세 이상 우대만 표시 가능).
+그래서 ① 50세 이상 우대 공고(senior_pref: true)와 ② 나이 조건 없는 일반 공고를 함께 가져온다.
 
 인증키는 프로젝트 루트 .env 의 WORK24_AUTH_KEY (git에 안 올라감).
 키가 없거나 --sample 이면 예시 데이터를 만든다(화면 확인용, sample: true 로 표시).
@@ -46,15 +49,16 @@ def load_key() -> str | None:
     return None
 
 
-def fetch_page(key: str, page: int, display: int = 100) -> ET.Element:
+def fetch_page(key: str, page: int, senior_only: bool, display: int = 100) -> ET.Element:
     params = {
         "authKey": key,
         "callTp": "L",
         "returnType": "XML",
         "startPage": page,
         "display": display,
-        "pfPreferential": "B",  # 준고령자(50세 이상) 우대 공고
     }
+    if senior_only:
+        params["pfPreferential"] = "B"  # 준고령자(50세 이상) 우대 공고
     url = API + "?" + urllib.parse.urlencode(params)
     req = urllib.request.Request(url, headers={"User-Agent": "pension-lab-jobs/0.1"})
     with urllib.request.urlopen(req, timeout=30) as r:
@@ -115,17 +119,28 @@ def below_min_wage(j: dict) -> bool:
     return "시" in j["pay_type"] and 0 < j["min_pay"] < MIN_HOURLY_WAGE
 
 
-def from_api(key: str, pages: int) -> list[dict]:
+def fetch_set(key: str, pages: int, senior_only: bool) -> list[dict]:
     jobs: list[dict] = []
     for p in range(1, pages + 1):
-        root = fetch_page(key, p)
+        root = fetch_page(key, p, senior_only)
         err = root.findtext("message") or root.findtext("error")
         if err and not root.findall("wanted"):
             raise SystemExit(f"API 오류: {err}")
         items = root.findall("wanted")
-        jobs.extend(normalize(w) for w in items)
+        for w in items:
+            j = normalize(w)
+            j["senior_pref"] = senior_only
+            jobs.append(j)
         if len(items) < 100:
             break
+    return jobs
+
+
+def from_api(key: str, pages: int, general_pages: int) -> list[dict]:
+    jobs = fetch_set(key, pages, senior_only=True)
+    seen = {j["id"] for j in jobs}
+    # 일반 공고 중 50세 이상 우대 공고와 겹치는 건 빼서 우대 표시를 지킨다
+    jobs += [j for j in fetch_set(key, general_pages, senior_only=False) if j["id"] not in seen]
     kept = [j for j in jobs if not below_min_wage(j)]
     if len(kept) < len(jobs):
         print(f"최저임금 미달 시급 공고 {len(jobs) - len(kept)}건 제외", file=sys.stderr)
@@ -134,17 +149,19 @@ def from_api(key: str, pages: int) -> list[dict]:
 
 def sample() -> list[dict]:
     """화면 확인용 예시. 실제 회사가 아님."""
-    rows = [
-        ("아파트 관리사무소 경리 보조", "예시 관리(주)", "서울 노원구", "월급", 1_800_000, "주5일"),
-        ("물류센터 입출고 검수 (오전)", "예시 로지스", "경기 이천시", "월급", 1_500_000, "주5일"),
-        ("주민센터 민원 안내", "예시 시설관리", "서울 강서구", "시급", 10_320, "주5일"),
-        ("요양원 시설 관리", "예시 실버케어", "인천 남동구", "월급", 2_100_000, "주5일"),
-        ("학교 배움터지킴이", "예시 교육재단", "부산 해운대구", "월급", 900_000, "주5일"),
-        ("편의점 야간 (주2일)", "예시 리테일", "대전 서구", "월급", 520_000, "기타"),
+    rows = [  # (제목, 회사, 지역, 급여형태, 급여, 근무, 50세 이상 우대)
+        ("아파트 관리사무소 경리 보조", "예시 관리(주)", "서울 노원구", "월급", 1_800_000, "주5일", True),
+        ("물류센터 입출고 검수 (오전)", "예시 로지스", "경기 이천시", "월급", 1_500_000, "주5일", True),
+        ("주민센터 민원 안내", "예시 시설관리", "서울 강서구", "시급", 10_320, "주5일", True),
+        ("요양원 시설 관리", "예시 실버케어", "인천 남동구", "월급", 2_100_000, "주5일", True),
+        ("학교 배움터지킴이", "예시 교육재단", "부산 해운대구", "월급", 900_000, "주5일", True),
+        ("편의점 야간 (주2일)", "예시 리테일", "대전 서구", "월급", 520_000, "기타", True),
+        ("중소기업 회계 담당 (경력)", "예시 제조(주)", "경기 성남시", "월급", 3_200_000, "주5일", False),
+        ("영업관리 팀장급", "예시 유통", "서울 금천구", "월급", 3_800_000, "주5일", False),
     ]
     out = []
     today = datetime.now(KST).date()
-    for i, (title, co, region, pt, pay, hol) in enumerate(rows, 1):
+    for i, (title, co, region, pt, pay, hol, pref) in enumerate(rows, 1):
         monthly = pay if pt == "월급" else None
         out.append({
             "id": f"SAMPLE-{i}", "title": title, "company": co, "industry": "",
@@ -153,7 +170,7 @@ def sample() -> list[dict]:
             "min_pay": pay, "max_pay": pay, "monthly_wage": monthly, "holiday": hol,
             "career": "관계없음", "closes": (today + timedelta(days=14 + i)).isoformat(),
             "registered": today.isoformat(), "url": "",
-            "health_insurance": coverage(pt, monthly),
+            "health_insurance": coverage(pt, monthly), "senior_pref": pref,
         })
     return out
 
@@ -161,12 +178,13 @@ def sample() -> list[dict]:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--sample", action="store_true", help="예시 데이터로 jobs.json 생성")
-    ap.add_argument("--pages", type=int, default=5, help="가져올 페이지 수 (페이지당 100건)")
+    ap.add_argument("--pages", type=int, default=5, help="50세 이상 우대 공고 페이지 수 (페이지당 100건)")
+    ap.add_argument("--general-pages", type=int, default=3, help="일반 공고 페이지 수 (페이지당 100건)")
     args = ap.parse_args()
 
     key = None if args.sample else load_key()
     if key:
-        jobs, is_sample = from_api(key, args.pages), False
+        jobs, is_sample = from_api(key, args.pages, args.general_pages), False
     else:
         if not args.sample:
             print("WORK24_AUTH_KEY 가 없어 예시 데이터로 만듭니다.", file=sys.stderr)
@@ -174,7 +192,7 @@ def main() -> None:
 
     data = {
         "updated": datetime.now(KST).isoformat(timespec="minutes"),
-        "source": "고용24 채용정보 Open-API (50세 이상 우대 공고)",
+        "source": "고용24 채용정보 Open-API (50세 이상 우대 공고 + 일반 공고)",
         "sample": is_sample,
         "jobs": jobs,
     }
